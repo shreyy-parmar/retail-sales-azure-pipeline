@@ -1,0 +1,74 @@
+{
+    "name": "DF_Products_Bronze_To_Silver",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Bronze_Products",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SourceProducts"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Silver_Products",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SinkSilverProducts",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "CastTypes"
+                },
+                {
+                    "name": "FilterNullPK"
+                },
+                {
+                    "name": "DedupProducts"
+                }
+            ],
+            "scriptLines": [
+                "source(output(",
+                "          ProductID as double,",
+                "          ProductName as string,",
+                "          Category as string,",
+                "          Price as double,",
+                "          StockQuantity as string",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     ignoreNoFilesFound: false) ~> SourceProducts",
+                "SourceProducts derive(ProductID = toInteger(ProductID),",
+                "          Price = toDecimal(Price, 10, 2),",
+                "          StockQuantity = iif(isNull(StockQuantity) || toString(StockQuantity) == 'None', toInteger(null()), toInteger(StockQuantity))) ~> CastTypes",
+                "CastTypes filter(!isNull(ProductID) && ProductID != 0) ~> FilterNullPK",
+                "FilterNullPK aggregate(groupBy(ProductID),",
+                "     ProductName = first(ProductName),",
+                "          Category = first(Category),",
+                "          Price = first(Price),",
+                "          StockQuantity = first(StockQuantity)) ~> DedupProducts",
+                "DedupProducts sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     format: 'parquet',",
+                "     truncate: true,",
+                "     umask: 0022,",
+                "     preCommands: [],",
+                "     postCommands: [],",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/products_rejected') ~> SinkSilverProducts"
+            ]
+        }
+    }
+}

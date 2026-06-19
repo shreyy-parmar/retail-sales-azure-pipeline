@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# ADF diagnostic files (not needed for repo)
+diagnostic.json
+info.txt
+
+# DSL files (JSON is sufficient)
+*.dsl
+
+# Windows
+Thumbs.db
+ehthumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Sensitive
+*.env
+*.key
+secrets/

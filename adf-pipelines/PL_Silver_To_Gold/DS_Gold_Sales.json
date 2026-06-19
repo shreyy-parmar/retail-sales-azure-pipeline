@@ -1,0 +1,48 @@
+{
+    "name": "DS_Gold_Sales",
+    "properties": {
+        "linkedServiceName": {
+            "referenceName": "LS_AzureSQLDB",
+            "type": "LinkedServiceReference"
+        },
+        "annotations": [],
+        "type": "AzureSqlTable",
+        "schema": [
+            {
+                "name": "SaleID",
+                "type": "int",
+                "precision": 10
+            },
+            {
+                "name": "CustomerID",
+                "type": "int",
+                "precision": 10
+            },
+            {
+                "name": "ProductID",
+                "type": "int",
+                "precision": 10
+            },
+            {
+                "name": "SaleDate",
+                "type": "date"
+            },
+            {
+                "name": "Quantity",
+                "type": "int",
+                "precision": 10
+            },
+            {
+                "name": "TotalAmount",
+                "type": "decimal",
+                "precision": 10,
+                "scale": 2
+            }
+        ],
+        "typeProperties": {
+            "schema": "dbo",
+            "table": "Sales"
+        }
+    },
+    "type": "Microsoft.DataFactory/factories/datasets"
+}

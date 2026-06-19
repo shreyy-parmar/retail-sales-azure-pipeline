@@ -1,0 +1,78 @@
+{
+    "name": "DF_Customers_Bronze_To_Silver",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Bronze_Customers",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SourceCustomers"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Silver_Customers",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SinkSilverCustomers",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "CastTypes"
+                },
+                {
+                    "name": "FilterNullPk"
+                },
+                {
+                    "name": "DedupCustomers"
+                }
+            ],
+            "scriptLines": [
+                "source(output(",
+                "          CustomerID as double,",
+                "          CustomerName as string,",
+                "          Email as string,",
+                "          Phone as string,",
+                "          City as string,",
+                "          Country as string",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     ignoreNoFilesFound: false) ~> SourceCustomers",
+                "SourceCustomers derive(CustomerID = toInteger(CustomerID),",
+                "          Email = iif(isNull(Email) || trim(toString(Email)) == '' || trim(toString(Email)) == 'None', toString(null()), trim(toString(Email))),",
+                "          Phone = iif(isNull(Phone) || trim(toString(Phone)) == 'None' || trim(toString(Phone)) == '', toString(null()), trim(toString(Phone))),",
+                "          City = iif(isNull(City) || trim(toString(City)) == '', toString(null()), trim(toString(City))),",
+                "          Country = iif(isNull(Country) || trim(toString(Country)) == '', toString(null()), trim(toString(Country)))) ~> CastTypes",
+                "CastTypes filter(!isNull(CustomerID) && CustomerID != 0) ~> FilterNullPk",
+                "FilterNullPk aggregate(groupBy(CustomerID),",
+                "     CustomerName = first(CustomerName),",
+                "          Email = first(Email),",
+                "          Phone = first(Phone),",
+                "          City = first(City),",
+                "          Country = first(Country)) ~> DedupCustomers",
+                "DedupCustomers sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     format: 'parquet',",
+                "     truncate: true,",
+                "     umask: 0022,",
+                "     preCommands: [],",
+                "     postCommands: [],",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/customers_rejected') ~> SinkSilverCustomers"
+            ]
+        }
+    }
+}

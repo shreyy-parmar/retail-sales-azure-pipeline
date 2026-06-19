@@ -1,0 +1,88 @@
+{
+    "name": "DF_Sales_Bronze_to_Silver",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "linkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    },
+                    "name": "SourceSales"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Silver_Sales",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SinkSilverSales",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "CastTypes"
+                },
+                {
+                    "name": "FilterNullPK"
+                },
+                {
+                    "name": "FilterNull"
+                },
+                {
+                    "name": "DedupSales"
+                }
+            ],
+            "scriptLines": [
+                "source(output(",
+                "          CustomerID as short,",
+                "          ProductID as short,",
+                "          Quantity as short,",
+                "          SaleDate as date,",
+                "          SaleID as short,",
+                "          TotalAmount as double",
+                "     ),",
+                "     useSchema: false,",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     ignoreNoFilesFound: false,",
+                "     format: 'json',",
+                "     fileSystem: 'bronze',",
+                "     folderPath: 'sales',",
+                "     fileName: 'sales_sample.json',",
+                "     documentForm: 'arrayOfDocuments') ~> SourceSales",
+                "SourceSales derive(SaleID = toInteger(SaleID),",
+                "          CustomerID = toInteger(CustomerID),",
+                "          ProductID = toInteger(ProductID),",
+                "          Quantity = toInteger(Quantity),",
+                "          TotalAmount = toDecimal(TotalAmount, 10, 2)) ~> CastTypes",
+                "CastTypes filter(!isNull(SaleID) && SaleID != 0) ~> FilterNullPK",
+                "FilterNullPK filter(!isNull(CustomerID) && !isNull(ProductID)) ~> FilterNull",
+                "FilterNull aggregate(groupBy(SaleID),",
+                "     CustomerID = first(CustomerID),",
+                "          ProductID = first(ProductID),",
+                "          Quantity = first(Quantity),",
+                "          SaleDate = first(SaleDate),",
+                "          TotalAmount = first(TotalAmount)) ~> DedupSales",
+                "DedupSales sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     format: 'parquet',",
+                "     truncate: true,",
+                "     umask: 0022,",
+                "     preCommands: [],",
+                "     postCommands: [],",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/sales_rejected') ~> SinkSilverSales"
+            ]
+        }
+    }
+}

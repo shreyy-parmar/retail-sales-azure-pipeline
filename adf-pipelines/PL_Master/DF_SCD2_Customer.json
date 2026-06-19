@@ -1,0 +1,227 @@
+{
+    "name": "DF_SCD2_Customer",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Silver_Customers",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SourceSilverCustomers"
+                },
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Customers",
+                        "type": "DatasetReference"
+                    },
+                    "name": "TargetCustomers"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Customers",
+                        "type": "DatasetReference"
+                    },
+                    "name": "sinkInsert",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                },
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Customers",
+                        "type": "DatasetReference"
+                    },
+                    "name": "sinkUpdate",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "SelectSRC"
+                },
+                {
+                    "name": "GenerateHASH"
+                },
+                {
+                    "name": "lookupTarget"
+                },
+                {
+                    "name": "SplitNewVsChanged"
+                },
+                {
+                    "name": "InsertAudit"
+                },
+                {
+                    "name": "updateAudit"
+                },
+                {
+                    "name": "alterRow"
+                },
+                {
+                    "name": "union"
+                }
+            ],
+            "scriptLines": [
+                "source(output(",
+                "          CustomerID as integer,",
+                "          CustomerName as string,",
+                "          Email as string,",
+                "          Phone as string,",
+                "          City as string,",
+                "          Country as string",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     ignoreNoFilesFound: false,",
+                "     format: 'parquet') ~> SourceSilverCustomers",
+                "source(output(",
+                "          SurrogateKey as integer,",
+                "          CustomerID as integer,",
+                "          CustomerName as string,",
+                "          Email as string,",
+                "          Phone as string,",
+                "          City as string,",
+                "          Country as string,",
+                "          IsActive as boolean,",
+                "          CreatedDate as timestamp,",
+                "          CreatedBy as string,",
+                "          UpdatedDate as timestamp,",
+                "          UpdatedBy as string,",
+                "          HashCol as string",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     isolationLevel: 'READ_UNCOMMITTED',",
+                "     format: 'table') ~> TargetCustomers",
+                "SourceSilverCustomers select(mapColumn(",
+                "          SRC_CustomerID = CustomerID,",
+                "          SRC_CustomerName = CustomerName,",
+                "          SRC_Email = Email,",
+                "          SRC_Phone = Phone,",
+                "          SRC_City = City,",
+                "          SRC_Country = Country",
+                "     ),",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true) ~> SelectSRC",
+                "SelectSRC derive(SRC_HashCol = md5(coalesce(toString(SRC_CustomerName), '') ",
+                "+ '|' + coalesce(toString(SRC_Email), '')",
+                "+ '|' + coalesce(toString(SRC_Phone), '')",
+                "+ '|' + coalesce(toString(SRC_City), '')",
+                "+ '|' + coalesce(toString(SRC_Country), '')",
+                ")) ~> GenerateHASH",
+                "GenerateHASH, TargetCustomers lookup(SRC_CustomerID == CustomerID,",
+                "     multiple: true,",
+                "     broadcast: 'auto')~> lookupTarget",
+                "lookupTarget split(isNull(CustomerID),",
+                "     !isNull(CustomerID) && SRC_HashCol != HashCol,",
+                "     disjoint: false) ~> SplitNewVsChanged@(isNew, isChanged)",
+                "union derive(CreatedDate = currentTimestamp(),",
+                "          CreatedBy = 'ADF_PL_Silver_To_Gold',",
+                "          UpdatedDate = toTimestamp(null()),",
+                "          UpdatedBy = toString(null()),",
+                "          IsActive = true(),",
+                "          HashCol = SRC_HashCol) ~> InsertAudit",
+                "SplitNewVsChanged@isChanged derive(UpdatedDate = currentTimestamp(),",
+                "          UpdatedBy = 'ADF_PL_Silver_To_Gold',",
+                "          isActive = false(),",
+                "          HashCol = SRC_HashCol) ~> updateAudit",
+                "updateAudit alterRow(updateIf(true())) ~> alterRow",
+                "SplitNewVsChanged@isNew, SplitNewVsChanged@isChanged union(byName: true)~> union",
+                "InsertAudit sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     input(",
+                "          CustomerID as integer,",
+                "          CustomerName as string,",
+                "          Email as string,",
+                "          Phone as string,",
+                "          City as string,",
+                "          Country as string,",
+                "          IsActive as boolean,",
+                "          CreatedDate as timestamp,",
+                "          CreatedBy as string,",
+                "          UpdatedDate as timestamp,",
+                "          UpdatedBy as string,",
+                "          HashCol as string",
+                "     ),",
+                "     deletable:false,",
+                "     insertable:true,",
+                "     updateable:false,",
+                "     upsertable:false,",
+                "     format: 'table',",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     errorHandlingOption: 'allErrors',",
+                "     outputRejectedData: true,",
+                "     rejectedData_fileSystem: 'silver',",
+                "     rejectedData_folderPath: 'rejected/customers_insert_sql',",
+                "     transactionCommit: 'single',",
+                "     reportSuccessOnError: false,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/customers_insert_assert',",
+                "     mapColumn(",
+                "          CustomerID = SRC_CustomerID,",
+                "          CustomerName = SRC_CustomerName,",
+                "          Email = SRC_Email,",
+                "          Phone = SRC_Phone,",
+                "          City = SRC_City,",
+                "          Country = SRC_Country,",
+                "          IsActive,",
+                "          CreatedDate,",
+                "          CreatedBy,",
+                "          UpdatedDate,",
+                "          UpdatedBy,",
+                "          HashCol = SRC_HashCol",
+                "     )) ~> sinkInsert",
+                "alterRow sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     input(",
+                "          CustomerID as integer,",
+                "          CustomerName as string,",
+                "          Email as string,",
+                "          Phone as string,",
+                "          City as string,",
+                "          Country as string,",
+                "          IsActive as boolean,",
+                "          CreatedDate as timestamp,",
+                "          CreatedBy as string,",
+                "          UpdatedDate as timestamp,",
+                "          UpdatedBy as string,",
+                "          HashCol as string",
+                "     ),",
+                "     deletable:false,",
+                "     insertable:false,",
+                "     updateable:true,",
+                "     upsertable:false,",
+                "     keys:['CustomerID'],",
+                "     format: 'table',",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     errorHandlingOption: 'allErrors',",
+                "     outputRejectedData: true,",
+                "     rejectedData_fileSystem: 'silver',",
+                "     rejectedData_folderPath: 'rejected/update_customers_sql',",
+                "     transactionCommit: 'single',",
+                "     reportSuccessOnError: false,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/update_customers_assert',",
+                "     mapColumn(",
+                "          CustomerID = SRC_CustomerID,",
+                "          UpdatedDate,",
+                "          UpdatedBy,",
+                "          HashCol,",
+                "          IsActive = updateAudit@isActive",
+                "     )) ~> sinkUpdate"
+            ]
+        }
+    }
+}

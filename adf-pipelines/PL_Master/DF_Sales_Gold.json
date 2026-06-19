@@ -1,0 +1,76 @@
+{
+    "name": "DF_Sales_Gold",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Silver_Sales",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SourceSales"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Sales",
+                        "type": "DatasetReference"
+                    },
+                    "name": "sinkSales",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "ValidateSales"
+                }
+            ],
+            "scriptLines": [
+                "source(output(",
+                "          SaleID as integer,",
+                "          CustomerID as integer,",
+                "          ProductID as integer,",
+                "          Quantity as integer,",
+                "          SaleDate as date,",
+                "          TotalAmount as decimal(10,2)",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     ignoreNoFilesFound: false,",
+                "     format: 'parquet') ~> SourceSales",
+                "SourceSales filter(!isNull(SaleID) && SaleID != 0) ~> ValidateSales",
+                "ValidateSales sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     input(",
+                "          SaleID as integer,",
+                "          CustomerID as integer,",
+                "          ProductID as integer,",
+                "          SaleDate as date,",
+                "          Quantity as integer,",
+                "          TotalAmount as decimal(10,2)",
+                "     ),",
+                "     deletable:false,",
+                "     insertable:true,",
+                "     updateable:false,",
+                "     upsertable:false,",
+                "     format: 'table',",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     errorHandlingOption: 'allErrors',",
+                "     outputRejectedData: true,",
+                "     rejectedData_fileSystem: 'silver',",
+                "     rejectedData_folderPath: 'rejected/sales_insert_sql',",
+                "     transactionCommit: 'single',",
+                "     reportSuccessOnError: false,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/sales_insert_assert') ~> sinkSales"
+            ]
+        }
+    }
+}

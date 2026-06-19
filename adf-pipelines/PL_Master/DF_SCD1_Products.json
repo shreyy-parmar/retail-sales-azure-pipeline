@@ -1,0 +1,193 @@
+{
+    "name": "DF_SCD1_Products",
+    "properties": {
+        "type": "MappingDataFlow",
+        "typeProperties": {
+            "sources": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Silver_Products",
+                        "type": "DatasetReference"
+                    },
+                    "name": "SourceProducts"
+                },
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Products",
+                        "type": "DatasetReference"
+                    },
+                    "name": "TargetProducts"
+                }
+            ],
+            "sinks": [
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Products",
+                        "type": "DatasetReference"
+                    },
+                    "name": "sinkInsert",
+                    "rejectedDataLinkedService": {
+                        "referenceName": "LS_ADLS",
+                        "type": "LinkedServiceReference"
+                    }
+                },
+                {
+                    "dataset": {
+                        "referenceName": "DS_Gold_Products",
+                        "type": "DatasetReference"
+                    },
+                    "name": "sinkUpdate"
+                }
+            ],
+            "transformations": [
+                {
+                    "name": "selectSRC"
+                },
+                {
+                    "name": "GenerateHASH"
+                },
+                {
+                    "name": "lookupTarget"
+                },
+                {
+                    "name": "selectTGT"
+                },
+                {
+                    "name": "SplitNewVsChanged"
+                },
+                {
+                    "name": "insertAudit"
+                },
+                {
+                    "name": "updateAudit"
+                },
+                {
+                    "name": "alterRow"
+                }
+            ],
+            "scriptLines": [
+                "source(output(",
+                "          ProductID as integer,",
+                "          ProductName as string,",
+                "          Category as string,",
+                "          Price as decimal(10,2),",
+                "          StockQuantity as integer",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     ignoreNoFilesFound: false,",
+                "     format: 'parquet') ~> SourceProducts",
+                "source(output(",
+                "          ProductID as integer,",
+                "          ProductName as string,",
+                "          Category as string,",
+                "          Price as decimal(10,2),",
+                "          StockQuantity as integer,",
+                "          HashCol as string",
+                "     ),",
+                "     allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     isolationLevel: 'READ_UNCOMMITTED',",
+                "     format: 'table') ~> TargetProducts",
+                "SourceProducts select(mapColumn(",
+                "          SRC_ProductID = ProductID,",
+                "          SRC_ProductName = ProductName,",
+                "          SRC_Category = Category,",
+                "          SRC_Price = Price,",
+                "          SRC_StockQuantity = StockQuantity",
+                "     ),",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true) ~> selectSRC",
+                "selectSRC derive(SRC_HashCol = md5(coalesce(toString(SRC_ProductName), '') + '|' + coalesce(toString(SRC_Category), '')",
+                "                + '|' + coalesce(toString(SRC_Price), '') + '|' + coalesce(toString(SRC_StockQuantity), ''))) ~> GenerateHASH",
+                "GenerateHASH, TargetProducts lookup(SRC_ProductID == ProductID,",
+                "     multiple: false,",
+                "     pickup: 'any',",
+                "     broadcast: 'auto')~> lookupTarget",
+                "lookupTarget select(mapColumn(",
+                "          SRC_ProductID,",
+                "          SRC_ProductName,",
+                "          SRC_Category,",
+                "          SRC_Price,",
+                "          SRC_StockQuantity,",
+                "          SRC_HashCol,",
+                "          TGT_ProductID = ProductID,",
+                "          TGT_ProductName = ProductName,",
+                "          TGT_Category = Category,",
+                "          TGT_Price = Price,",
+                "          TGT_StockQuantity = StockQuantity,",
+                "          TGT_HashCol = HashCol",
+                "     ),",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true) ~> selectTGT",
+                "selectTGT split(isNull(TGT_ProductID),",
+                "     !isNull(TGT_ProductID) && toString(TGT_HashCol) != toString(SRC_HashCol),",
+                "     disjoint: false) ~> SplitNewVsChanged@(isNew, isChanged)",
+                "SplitNewVsChanged@isNew derive(HashCol = SRC_HashCol) ~> insertAudit",
+                "SplitNewVsChanged@isChanged derive(HashCol = SRC_HashCol) ~> updateAudit",
+                "updateAudit alterRow(updateIf(true())) ~> alterRow",
+                "insertAudit sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     input(",
+                "          ProductID as integer,",
+                "          ProductName as string,",
+                "          Category as string,",
+                "          Price as decimal(10,2),",
+                "          StockQuantity as integer,",
+                "          HashCol as string",
+                "     ),",
+                "     deletable:false,",
+                "     insertable:true,",
+                "     updateable:false,",
+                "     upsertable:false,",
+                "     format: 'table',",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     errorHandlingOption: 'allErrors',",
+                "     outputRejectedData: true,",
+                "     rejectedData_fileSystem: 'silver',",
+                "     rejectedData_folderPath: 'rejected/products_insert_sql',",
+                "     transactionCommit: 'single',",
+                "     reportSuccessOnError: false,",
+                "     outputAssertFailedRows: true,",
+                "     assertFailure_fileSystem: 'silver',",
+                "     assertFailure_folderPath: 'rejected/products_insert_assert',",
+                "     mapColumn(",
+                "          ProductID = SRC_ProductID,",
+                "          ProductName = SRC_ProductName,",
+                "          Category = SRC_Category,",
+                "          Price = SRC_Price,",
+                "          StockQuantity = SRC_StockQuantity,",
+                "          HashCol",
+                "     )) ~> sinkInsert",
+                "alterRow sink(allowSchemaDrift: true,",
+                "     validateSchema: false,",
+                "     input(",
+                "          ProductID as integer,",
+                "          ProductName as string,",
+                "          Category as string,",
+                "          Price as decimal(10,2),",
+                "          StockQuantity as integer,",
+                "          HashCol as string",
+                "     ),",
+                "     deletable:false,",
+                "     insertable:false,",
+                "     updateable:true,",
+                "     upsertable:false,",
+                "     keys:['ProductID'],",
+                "     format: 'table',",
+                "     skipDuplicateMapInputs: true,",
+                "     skipDuplicateMapOutputs: true,",
+                "     errorHandlingOption: 'stopOnFirstError',",
+                "     mapColumn(",
+                "          ProductID = SRC_ProductID,",
+                "          ProductName = SRC_ProductName,",
+                "          Category = SRC_Category,",
+                "          Price = SRC_Price,",
+                "          StockQuantity = SRC_StockQuantity,",
+                "          HashCol",
+                "     )) ~> sinkUpdate"
+            ]
+        }
+    }
+}
